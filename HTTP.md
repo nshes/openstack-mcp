@@ -1,6 +1,16 @@
 # Remote OpenStack MCP
 
-Version 0.5.1 exposes [67 tools and portal scope requirements](README.md#tool-inventory) over Streamable HTTP at a canonical HTTPS URL ending in `/mcp`. Each caller is bound to a dedicated personal portal credential. The three desktop-only `ssh_session_open`, `ssh_session_run` and `ssh_session_close` tools are not registered in this HTTP adapter. For a single user's desktop, [stdio setup](README.md) supports an enrolled hybrid key or a personal token and can save object downloads on that user's computer.
+Version 0.5.2 exposes [67 tools and portal scope requirements](README.md#tool-inventory) over Streamable HTTP at a canonical HTTPS URL ending in `/mcp`. Each caller is bound to a dedicated personal portal credential. The three desktop-only `ssh_session_open`, `ssh_session_run` and `ssh_session_close` tools are not registered in this HTTP adapter. For a single user's desktop, [stdio setup](README.md) supports an enrolled hybrid key or a personal token and can save object downloads on that user's computer.
+
+On a POSIX ingress host with Python 3.11+, install from a reviewed [source release](README.md#install) or the corresponding wheel into a private virtual environment:
+
+```sh
+umask 077
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+```
+
+For a wheel, replace the last command with `.venv/bin/python -m pip install /absolute/path/openstack_portal_mcp-0.5.2-py3-none-any.whl`. Both distributions include `openstack-portal-http`; the wheel needs no separate `http_server.py` download. `requirements.txt` remains available in the source distribution for SDK-only development environments.
 
 ## Identity provider
 
@@ -33,7 +43,7 @@ For authorized writes, the `scope` value includes `mcp:read mcp:write`. `portal_
 2. Create a service-owned private bindings directory with mode `0700`. Compute the credential filename using the verified issuer and subject:
 
    ```sh
-   python http_server.py --issuer https://identity.example.org --binding-name immutable-identity-subject
+   .venv/bin/openstack-portal-http --issuer https://identity.example.org --binding-name immutable-identity-subject
    ```
 
 3. Provision that user's portal token into the computed filename inside the bindings directory, with mode `0600`, through the operator's secret delivery channel. Store the introspection client secret in a separate service-owned mode-`0600` file outside that directory. Keep secrets out of shell arguments, logs and source control.
@@ -43,10 +53,10 @@ Use one credential per caller. A shared operator token would defeat the account 
 
 ## Run on the ingress host
 
-From this source directory, use the virtual environment prepared with `requirements.txt`:
+Use the installed entrypoint from that virtual environment (the source entry `python http_server.py` remains available for development):
 
 ```sh
-.venv/bin/python http_server.py \
+.venv/bin/openstack-portal-http \
   --issuer https://identity.example.org \
   --resource https://mcp.example.org/mcp \
   --introspection-url https://identity.example.org/oauth/introspect \

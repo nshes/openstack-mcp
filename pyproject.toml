@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openstack-portal-mcp"
-version = "0.5.1"
+version = "0.5.2"
 description = "Local stdio MCP tools for a user's OpenStack Portal account"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ dependencies = ["mcp==1.30.0"]
 [project.scripts]
 openstack-portal-mcp = "portal_mcp:main"
 openstack-portal-ssh = "portal_mcp_ssh:main"
+openstack-portal-http = "http_server:main"
 
 [tool.setuptools]
-py-modules = ["portal_mcp", "portal_mcp_key", "portal_mcp_instances", "portal_mcp_workloads", "portal_mcp_account", "portal_mcp_compute", "portal_mcp_objects", "portal_mcp_ssh", "portal_mcp_sessions", "ssh_mcp", "portal_mcp_openstack", "portal_ssh_transport"]
+py-modules = ["portal_mcp", "portal_mcp_key", "portal_mcp_instances", "portal_mcp_workloads", "portal_mcp_account", "portal_mcp_compute", "portal_mcp_objects", "portal_mcp_ssh", "portal_mcp_sessions", "ssh_mcp", "portal_mcp_openstack", "portal_ssh_transport", "http_server"]

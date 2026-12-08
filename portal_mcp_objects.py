@@ -44,7 +44,7 @@ def transfer(portal, bucket, key, method, data=None, output=None):
         raise ToolError('The signed object must be served by the configured portal at /s3-data/.')
     # The data endpoint receives just the short-lived S3 signature, never a portal bearer.
     try:
-        request = urllib.request.Request(url, data=data, method=method, headers={'User-Agent':'openstack-portal-mcp/0.5.1'})
+        request = urllib.request.Request(url, data=data, method=method, headers={'User-Agent':'openstack-portal-mcp/0.5.2'})
         with portal.opener.open(request, timeout=30) as response:
             if method == 'GET':
                 declared = response.headers.get('Content-Length')

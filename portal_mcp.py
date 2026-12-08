@@ -189,7 +189,7 @@ class Portal:
         else:
             raise ValueError('Unsupported portal request body')
         accept = {'json': 'application/json', 'text': 'text/plain'}[response_type]
-        headers = {'Accept': accept, 'User-Agent': 'openstack-portal-mcp/0.5.1'}
+        headers = {'Accept': accept, 'User-Agent': 'openstack-portal-mcp/0.5.2'}
         if token is not None:
             headers['Authorization'] = 'Bearer ' + token
         if encoded is not None:

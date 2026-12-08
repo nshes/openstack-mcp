@@ -1,17 +1,22 @@
 # OpenStack Portal MCP
 
-Version 0.5.1 provides 70 desktop MCP tools (67 over remote HTTP) for an authorized portal account: instances, backups, Apps V2, private storage, account activity and legacy workload cleanup. The desktop server runs locally over MCP stdio and calls the scoped user API at `https://cloud.mingyo.kim`. [Remote Streamable HTTP setup](HTTP.md) is available for hosted clients.
+Version 0.5.2 provides 70 desktop MCP tools (67 over remote HTTP) for an authorized portal account: instances, backups, Apps V2, private storage, account activity and legacy workload cleanup. The desktop server runs locally over MCP stdio and calls the scoped user API at `https://cloud.mingyo.kim`. [Remote Streamable HTTP setup](HTTP.md) is available for hosted clients.
 
 The portal checks scopes, account status, project ownership, quota and feature availability for every operation. Selecting a scope grants permission to request an operation; it does not enable a disabled service or restore a retired API.
 
 ## Install
 
-The Python server requires Python 3.11+. The desktop installers configure signing, a private download directory and local SSH approvals. For a manual Python installation on a POSIX host, run:
+Planned official source ZIP: [openstack-portal-mcp-0.5.2.zip](https://cloud.mingyo.kim/downloads/openstack-portal-mcp-0.5.2.zip). This is the publication target; preparing a release does not make that URL available. Until publication, use the reviewed local source or supplied ZIP. The source archive includes the installers, tests and license. Verify its SHA-256 against the release checksums before extraction.
+
+The Python server requires Python 3.11+. The desktop installers configure signing, a private download directory and local SSH approvals. From the extracted or cloned source directory, a manual Python installation on a POSIX host is:
 
 ```sh
+umask 077
 python3 -m venv ~/.local/share/portal-mcp/venv
 ~/.local/share/portal-mcp/venv/bin/python -m pip install .
 ```
+
+Use a private checkout and virtual environment. Set `umask 077` before cloning or extracting into a new directory and before installation. The desktop installers already set this mask. The SSH launcher rejects a group- or world-writable transport helper even when it is bundled. For an existing shared checkout or virtual environment, review the source and install into a new private virtual environment instead of changing the launcher's trust checks. Run the installed console scripts; running the SSH launcher directly from a group-writable checkout is deliberately refused.
 
 ### macOS quick install
 
@@ -19,7 +24,7 @@ Save the release ZIP to Downloads, extract it into a fresh directory and run the
 
 ```sh
 work=$(mktemp -d)
-unzip -q "$HOME/Downloads/openstack-portal-mcp-0.5.1.zip" -d "$work" && "$work/openstack-portal-mcp/install-macos.sh"
+unzip -q "$HOME/Downloads/openstack-portal-mcp-0.5.2.zip" -d "$work" && "$work/openstack-portal-mcp/install-macos.sh"
 ```
 
 The installer uses Homebrew OpenSSH 10.6+ and Python 3.11+ and installs into `~/.local/share/portal-mcp/venv`. It creates two separate hybrid key pairs when absent: `~/.ssh/portal_mcp` for portal registration and `~/.ssh/portal_vm_mldsa44` for VM login. New private keys have an empty passphrase (`-N ''`) and mode `0600`. Existing complete pairs are preserved; keys are never overwritten. It loads both into its dedicated agent automatically. Existing encrypted keys already loaded in that agent are reused. The installer and `ensure-agent.sh` never request a passphrase through a terminal or GUI: a locked or unavailable on-disk key fails with a diagnostic. They never replace an existing registered identity to bypass that failure.
@@ -59,11 +64,11 @@ sudo apt-get install -y python3 python3-venv build-essential libssl-dev zlib1g-d
 Extract the release ZIP into a fresh folder. From **Windows PowerShell**, in the folder containing `install-windows.ps1`, run:
 
 ```powershell
-.\install-windows.ps1 -Distro Ubuntu
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1 -Distro Ubuntu
 codex mcp get openstack-portal
 ```
 
-Use the distro name from `wsl -l -v` if it differs. The installer uses a local hybrid-capable OpenSSH client or builds pinned client tools in the Linux user's home directory. It registers `wsl.exe --distribution <distro> --exec <absolute-launcher>` in the Windows Codex CLI. If Codex itself runs **inside Ubuntu**, run `bash install-desktop.sh` there and use the printed POSIX `codex mcp add` command. Linux paths such as `~/.ssh/portal_mcp.pub` and the downloads directory refer to that WSL distro. Explorer can open the latter with `explorer.exe .` from the directory in Ubuntu.
+Review the downloaded script and verify the release checksum first. The `-ExecutionPolicy Bypass` above applies only to that new PowerShell process; it changes no saved execution policy. An organization policy can still prohibit script execution. Use the distro name from `wsl -l -v` if it differs. The installer uses a local hybrid-capable OpenSSH client or builds pinned client tools in the Linux user's home directory. It registers `wsl.exe --distribution <distro> --exec <absolute-launcher>` in the Windows Codex CLI. If Codex itself runs **inside Ubuntu**, run `bash install-desktop.sh` there and use the printed POSIX `codex mcp add` command. Linux paths such as `~/.ssh/portal_mcp.pub` and the downloads directory refer to that WSL distro. Explorer can open the latter with `explorer.exe .` from the directory in Ubuntu.
 
 Register each device's new signing key in the portal profile using the printed command, then start a new Codex session and open `/mcp`. The installed launcher starts the dedicated agent and loads existing unencrypted keys automatically. To use a different compatible service, set `-Portal https://portal.example` on Windows or `--portal https://portal.example` on macOS/WSL. The selected origin and identities are saved locally. [Codex CLI MCP configuration](https://developers.openai.com/codex/mcp/)
 
@@ -339,6 +344,8 @@ For HTTP-bound subjects, `expected_user_id` checks `/api/profile` with the exact
 ```
 
 The package tests use local fixtures, disposable keys and the official SDK client for stdio and Streamable HTTP. SSH launcher tests mock authentication and helper execution. The included `tests/test_relay_e2e.py` suite uses loopback networking. It exercises the desktop tools with a real TLS WebSocket, disposable SSH agents and a local OpenSSH server. It simulates the native approval dialog and shortens the session lifetime to test expiration. The tested MCP protocol version is `2025-11-25`.
+
+Linux CI builds checksum-pinned hybrid OpenSSH clients and a fixture-only server, then sets `PORTAL_TEST_OPENSSH_DIR` and `PORTAL_TEST_OPENSSH_AGENT_DIR` so hybrid key and certificate integration tests execute. It also tests an installed wheel outside the source tree. Native macOS smoke compiles the approval AppleScript without displaying it; native Windows PowerShell smoke exercises the installer using fake WSL and Codex commands. These checks do not establish live desktop approval, Homebrew setup or a working WSLg installation. All SSH server configuration and keys in the integration suite are disposable fixtures.
 
 ## License
 

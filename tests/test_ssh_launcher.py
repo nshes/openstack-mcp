@@ -100,15 +100,32 @@ class SshLauncherTests(unittest.TestCase):
 
     def test_launcher_defaults_to_the_packaged_helper(self):
         expected = (ROOT / 'portal_ssh_transport.py').read_bytes()
+        package = self.directory / 'installed package'
+        package.mkdir()
+        bundled = package / 'portal_ssh_transport.py'
+        bundled.write_bytes(expected)
+        bundled.chmod(0o600)
 
         def child(argv, **options):
             self.assertEqual(Path(argv[1]).read_bytes(), expected)
             return SimpleNamespace(returncode=0)
 
         self.child.side_effect = child
-        self.assertEqual(main(self.args[:-2]), 0)
+        # A source checkout may be group-writable; exercise an installed, private copy.
+        with patch('portal_mcp_ssh.__file__', str(package / 'portal_mcp_ssh.py')):
+            self.assertEqual(main(self.args[:-2]), 0)
         self.child.assert_called_once()
         self.assert_no_secret_output()
+
+    def test_group_writable_default_helper_is_denied_before_authentication(self):
+        bundled = self.directory / 'portal_ssh_transport.py'
+        bundled.write_bytes((ROOT / 'portal_ssh_transport.py').read_bytes())
+        bundled.chmod(0o664)
+        with patch('portal_mcp_ssh.__file__', str(self.directory / 'portal_mcp_ssh.py')):
+            self.assertEqual(main(self.args[:-2]), 1)
+        self.agent.assert_not_called()
+        self.send.assert_not_called()
+        self.child.assert_not_called()
 
     def test_discovery_requires_explicit_true(self):
         for discovery in [None, [], {}, {'v2': None}, {'v2': {'localSsh': {'enabled': 'true'}}}]:
