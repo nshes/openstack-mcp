@@ -1,0 +1,2 @@
+# Official SDK owns MCP negotiation, framing, schema validation and cancellation.
+mcp==1.30.0

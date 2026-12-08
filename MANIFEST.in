@@ -1,0 +1,2 @@
+include http_server.py HTTP.md install-macos.sh install-desktop.sh install-windows.ps1 desktop-launcher.sh
+include .github/build-test-openssh.sh
