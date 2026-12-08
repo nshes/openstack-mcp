@@ -1,6 +1,6 @@
 # Remote OpenStack MCP
 
-Version 0.5.0 exposes [67 tools and portal scope requirements](README.md#tool-inventory) over Streamable HTTP at a canonical HTTPS URL ending in `/mcp`. Each caller is bound to a dedicated personal portal credential. The three desktop-only `ssh_session_open`, `ssh_session_run` and `ssh_session_close` tools are not registered in this HTTP adapter. For a single user's desktop, [stdio setup](README.md) supports an enrolled hybrid key or a personal token and can save object downloads on that user's computer.
+Version 0.5.1 exposes [67 tools and portal scope requirements](README.md#tool-inventory) over Streamable HTTP at a canonical HTTPS URL ending in `/mcp`. Each caller is bound to a dedicated personal portal credential. The three desktop-only `ssh_session_open`, `ssh_session_run` and `ssh_session_close` tools are not registered in this HTTP adapter. For a single user's desktop, [stdio setup](README.md) supports an enrolled hybrid key or a personal token and can save object downloads on that user's computer.
 
 ## Identity provider
 

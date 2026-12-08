@@ -63,7 +63,9 @@ class ApprovalTests(unittest.TestCase):
 
 class BoundedTests(unittest.TestCase):
     def test_output_bound_and_exit(self):
-        result = sessions._bounded([sys.executable, '-c', 'import sys; print("x"*100000); print("err",file=sys.stderr); sys.exit(7)'], 3)
+        activity = Mock()
+        result = sessions._bounded([sys.executable, '-c', 'import sys; print("x"*100000); print("err",file=sys.stderr); sys.exit(7)'], 3, activity)
+        activity.assert_called()
         self.assertEqual(len(result['stdout']), sessions.OUTPUT_LIMIT)
         self.assertEqual(result['stderr'], 'err\n')
         self.assertEqual(result['exit_code'], 7)
@@ -294,6 +296,63 @@ class SessionTests(unittest.TestCase):
                 self.manager.run(sid, 'pwd')
             run.assert_not_called()
         self.assertFalse(self.directory.exists())
+
+    def test_only_command_input_and_output_extend_idle(self):
+        with patch.object(sessions.time, 'monotonic', return_value=100) as clock, \
+             patch.object(sessions.threading, 'Timer') as timer, patch.object(sessions, '_bounded') as execute:
+            opened = self.manager.open(INSTANCE)
+            sid = opened['session_id']
+            self.assertEqual(opened['expires_in'], 7200)
+            self.assertIn('ServerAliveInterval=0', self.master)
+            self.assertEqual(timer.call_args.args[0], 900)
+            clock.return_value = 999
+            self.assertEqual(self.manager.open(INSTANCE)['session_id'], sid)
+            self.assertEqual(self.manager._sessions[sid]['idle_until'], 1000)
+
+            def output(*args, on_output):
+                self.assertEqual(self.manager._sessions[sid]['idle_until'], 1899)
+                clock.return_value = 1010
+                on_output()
+                clock.return_value = 1030  # the process exits silently after its output
+                return {'exit_code': 0, 'timed_out': False}
+
+            execute.side_effect = output
+            self.manager.run(sid, 'hostname')
+            self.manager._expire(sid)
+            self.assertEqual(timer.call_args.args[0], 880)
+            clock.return_value = 1909
+            self.assertTrue(self.manager.open(INSTANCE)['reused'])
+            clock.return_value = 1910
+            self.manager._expire(sid)
+            self.assertFalse(self.directory.exists())
+            self.assertNotIn(sid, self.manager._sessions)
+            self.approve.assert_called_once()
+
+    def test_command_activity_cannot_extend_the_hard_deadline(self):
+        with patch.object(sessions.time, 'monotonic', return_value=100) as clock, \
+             patch.object(sessions.threading, 'Timer'), \
+             patch.object(sessions, '_bounded', return_value={'exit_code': 0, 'timed_out': False}) as execute:
+            sid = self.manager.open(INSTANCE)['session_id']
+            for instant in range(900, 7300, 800):
+                clock.return_value = instant
+                self.manager.run(sid, 'pwd')
+            clock.return_value = 7299
+            self.manager.run(sid, 'pwd')
+            self.assertEqual(execute.call_args.args[1], 1)
+            clock.return_value = 7300
+            with self.assertRaisesRegex(ValueError, 'expired'):
+                self.manager.run(sid, 'pwd')
+            self.assertFalse(self.directory.exists())
+
+    def test_idle_expiry_while_waiting_for_supplemental_approval(self):
+        with patch.object(sessions.time, 'monotonic', return_value=100) as clock, \
+             patch.object(sessions.threading, 'Timer'), patch.object(sessions, '_bounded') as execute:
+            sid = self.manager.open(INSTANCE)['session_id']
+            clock.return_value = 998
+            self.approve.side_effect = lambda *a, **kw: setattr(clock, 'return_value', 1001)
+            with self.assertRaisesRegex(ValueError, 'expired during approval'):
+                self.manager.run(sid, 'printf additional')
+            execute.assert_not_called()
 
     def test_timeout_closes_master_and_private_directory(self):
         sid = self.manager.open(INSTANCE)['session_id']

@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import select
 import shlex
 import socket
 import ssl
@@ -20,10 +21,12 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 import uuid
 
 MAX_FRAME = 1024 * 1024
+HEARTBEAT_INTERVAL = 30
 PUBLIC_KEY_TYPES = (
     "ssh-ed25519", "ssh-mldsa44-ed25519", "ssh-rsa",
     "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
@@ -242,7 +245,7 @@ class WebSocket:
                 }
             ):
                 raise Denied("Relay WebSocket authentication failed.")
-            self.socket.settimeout(300)
+            self.socket.settimeout(25)  # admission deadline until the grant is redeemed
         except BaseException:
             self.socket.close()
             raise
@@ -339,11 +342,21 @@ def relay(session_file):
             or ready.get("grantId") != session["grant"]["id"]
         ):
             raise Denied("SSH grant was not accepted.")
+        ws.socket.settimeout(15 * 60)
         report("ready")
 
         def upstream():
             try:
+                next_ping = time.monotonic() + HEARTBEAT_INTERVAL
                 while True:
+                    wait = next_ping - time.monotonic()
+                    if wait <= 0:
+                        # A WebSocket ping checks liveness without writing to the guest SSH stream.
+                        ws.send(9)
+                        next_ping = time.monotonic() + HEARTBEAT_INTERVAL
+                        continue
+                    if not select.select([0], [], [], wait)[0]:
+                        continue
                     data = os.read(0, 32768)
                     if not data:
                         break

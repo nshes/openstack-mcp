@@ -135,7 +135,7 @@ class WebSocketHandshakeTests(unittest.TestCase):
         ws = self.connect(headers=['Upgrade: WebSocket', 'Connection: keep-alive', 'Connection: Upgrade',
             'Sec-WebSocket-Accept: ' + self.accept, 'Server-Timing: cf;dur=1', 'Server-Timing: edge;dur=2'])
         self.socket.close.assert_not_called()
-        self.socket.settimeout.assert_called_once_with(300)
+        self.socket.settimeout.assert_called_once_with(25)
         ws.close()
 
     def test_unknown_header_values_remain_opaque_and_success_requires_http11(self):
@@ -222,6 +222,7 @@ class RelayStageTests(unittest.TestCase):
              patch.object(transport.sys, 'stdout', SimpleNamespace(buffer=Mock())):
             transport.relay(self.session)
         self.assertEqual(seen, ['upgrade', 'redeem', 'ready', 'ready', 'ssh-data', 'ssh-data'])
+        ws.socket.settimeout.assert_called_once_with(900)
         self.assertEqual(self.stage.read_text(), 'ssh-data')
         self.assertEqual(self.stage.stat().st_mode & 0o777, 0o600)
         ws.close.assert_called_once()
@@ -237,6 +238,26 @@ class RelayStageTests(unittest.TestCase):
                 self.assertEqual(self.stage.read_text(), 'http-403')
             else:
                 self.assertFalse(self.stage.exists())
+
+    def test_30_second_heartbeat_uses_control_frames_only(self):
+        self.write_session(False)
+        ws = Mock()
+        ready = json.dumps({'type': 'ready', 'grantId': self.granted['id']}).encode()
+        ws.receive.side_effect = [(1, True, ready), (10, True, b''), (8, True, b'')]
+        with patch.object(transport, 'WebSocket', return_value=ws), \
+             patch.object(transport.threading, 'Thread') as thread, \
+             patch.object(transport.time, 'monotonic', return_value=0) as clock, \
+             patch.object(transport.select, 'select') as select, patch.object(transport.os, 'read', return_value=b''):
+            def wait(readers, writers, errors, timeout):
+                self.assertEqual(timeout, 30)
+                if clock.return_value == 0:
+                    clock.return_value = 30
+                    return [], [], []
+                return [0], [], []
+            select.side_effect = wait
+            thread.return_value.start.side_effect = lambda: thread.call_args.kwargs['target']()
+            transport.relay(self.session)
+        self.assertEqual([call.args[0] for call in ws.send.call_args_list], [1, 9, 8])
 
     def test_reporting_rejects_public_directory_and_never_follows_stage_symlink(self):
         self.write_session(True)

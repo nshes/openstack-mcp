@@ -20,7 +20,8 @@ import uuid
 from portal_mcp_key import canonical_origin
 
 MAX_SESSIONS = 2
-LIFETIME = 600
+LIFETIME = 2 * 60 * 60
+IDLE_TIMEOUT = 15 * 60
 COMMAND_TIMEOUT = 60
 OUTPUT_LIMIT = 65536
 READ_COMMANDS = ('hostname', 'pwd', 'whoami', 'id', 'uptime', 'uname -sr', 'df -h', 'free -h')
@@ -90,7 +91,8 @@ def _approve(origin, instance, command=None, *, temporary_key=False, approved_co
         prompt += ('Register the configured local SSH public key through the portal API for one connection? '
                    'Registration expires within 60 seconds. The VM owner must have enabled AuthorizedKeysCommand.')
     elif command is None:
-        prompt += 'Open this SSH session for up to 10 minutes? Command output is shared with your MCP client and model.'
+        prompt += ('Open this SSH session for up to 2 hours? It closes after 15 minutes without command activity. '
+                   'Command output is shared with your MCP client and model.')
         reads = [label for label in approved_commands if label in READ_COMMANDS]
         planned = [label for label in approved_commands if label not in READ_COMMANDS]
         if reads:
@@ -143,7 +145,7 @@ def _stop(process):
             process.wait(timeout=2)
 
 
-def _bounded(command, timeout):
+def _bounded(command, timeout, on_output=None):
     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, start_new_session=True)
     output = [bytearray(), bytearray()]
@@ -165,6 +167,8 @@ def _bounded(command, timeout):
                     if not block:
                         selector.unregister(key.fileobj)
                         continue
+                    if on_output is not None:
+                        on_output()
                     index = key.data
                     room = OUTPUT_LIMIT - len(output[index])
                     output[index].extend(block[:room])
@@ -299,8 +303,8 @@ class Sessions:
                 # First options win in OpenSSH. Only this master may establish the fixed WSS route.
                 options = ['-o', 'BatchMode=yes', '-o', 'IdentityAgent=' + agent,
                            '-o', 'ControlMaster=yes', '-o', 'ControlPath=' + socket,
-                           '-o', 'ControlPersist=no', '-o', 'ServerAliveInterval=15',
-                           '-o', 'ServerAliveCountMax=2', '-o', 'ConnectTimeout=15']
+                           '-o', 'ControlPersist=no', '-o', 'ServerAliveInterval=0',
+                           '-o', 'ConnectTimeout=15']
                 master = [self.ssh, *options, *base[1:-1], '-N', '-T', base[-1]]
                 if time.monotonic() >= deadline:
                     raise ValueError('SSH grant expired before connection.')
@@ -332,13 +336,16 @@ class Sessions:
                 for path in (session, token):
                     path.unlink()
                 sid = secrets.token_urlsafe(24)
-                timer = threading.Timer(LIFETIME, lambda: self.close(sid))
-                timer.daemon = True
+                now = time.monotonic()
                 self._sessions[sid] = {'instance': instance, 'directory': directory, 'process': process,
-                                       'client': client, 'expires': time.monotonic() + LIFETIME, 'timer': timer,
+                                       'client': client, 'expires': now + LIFETIME, 'idle_until': now + IDLE_TIMEOUT,
                                        'commands': [command for command in commands if command not in READ_COMMANDS],
                                        'supplemental_used': False}
-                timer.start()
+                try:
+                    self._schedule_expiry(sid, min(IDLE_TIMEOUT, LIFETIME))
+                except RuntimeError:
+                    del self._sessions[sid]
+                    raise
                 return {'session_id': sid, 'instance_id': instance, 'expires_in': LIFETIME}
             except Exception as error:
                 try:
@@ -348,9 +355,31 @@ class Sessions:
                     shutil.rmtree(directory, ignore_errors=True)
                 raise ValueError(message) from None
 
+    def _schedule_expiry(self, sid, delay):
+        timer = threading.Timer(delay, self._expire, args=(sid,))
+        timer.daemon = True
+        self._sessions[sid]['timer'] = timer
+        timer.start()
+
+    def _expire(self, sid):
+        with self._lock:
+            session = self._sessions.get(sid)
+            if session is None:
+                return
+            remaining = min(session['expires'], session['idle_until']) - time.monotonic()
+            if remaining <= 0 or session['process'].poll() is not None:
+                self.close(sid)
+                return
+            # Command activity may have moved the idle deadline since the last wakeup.
+            try:
+                self._schedule_expiry(sid, remaining)
+            except RuntimeError:
+                self.close(sid)
+
     def _reap(self):
+        now = time.monotonic()
         for sid, session in list(self._sessions.items()):
-            if session['expires'] <= time.monotonic() or session['process'].poll() is not None:
+            if min(session['expires'], session['idle_until']) <= now or session['process'].poll() is not None:
                 self.close(sid)
 
     def run(self, session_id, command, additional_commands=None):
@@ -377,12 +406,17 @@ class Sessions:
                 session['supplemental_used'] = True
                 _approve(self.origin, session['instance'], command, approved_commands=extras)
                 pending.extend(extra for extra in extras if extra not in READ_COMMANDS)
-            remaining = session['expires'] - time.monotonic()
-            if remaining <= 0:
+            now = time.monotonic()
+            if min(session['expires'], session['idle_until']) <= now:
                 self.close(session_id)
                 raise ValueError('SSH session expired during approval.')
+            def mark_output():
+                session['idle_until'] = time.monotonic() + IDLE_TIMEOUT
+
             try:
-                result = _bounded([*session['client'], command], min(COMMAND_TIMEOUT, remaining))
+                session['idle_until'] = now + IDLE_TIMEOUT
+                result = _bounded([*session['client'], command], min(COMMAND_TIMEOUT, session['expires'] - now),
+                                  on_output=mark_output)
                 if result['timed_out'] or result['exit_code'] == 255:
                     self.close(session_id)
                 return result

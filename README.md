@@ -1,6 +1,6 @@
 # OpenStack Portal MCP
 
-Version 0.5.0 provides 70 desktop MCP tools (67 over remote HTTP) for an authorized portal account: instances, backups, Apps V2, private storage, account activity and legacy workload cleanup. The desktop server runs locally over MCP stdio and calls the scoped user API at `https://cloud.mingyo.kim`. [Remote Streamable HTTP setup](HTTP.md) is available for hosted clients.
+Version 0.5.1 provides 70 desktop MCP tools (67 over remote HTTP) for an authorized portal account: instances, backups, Apps V2, private storage, account activity and legacy workload cleanup. The desktop server runs locally over MCP stdio and calls the scoped user API at `https://cloud.mingyo.kim`. [Remote Streamable HTTP setup](HTTP.md) is available for hosted clients.
 
 The portal checks scopes, account status, project ownership, quota and feature availability for every operation. Selecting a scope grants permission to request an operation; it does not enable a disabled service or restore a retired API.
 
@@ -19,7 +19,7 @@ Save the release ZIP to Downloads, extract it into a fresh directory and run the
 
 ```sh
 work=$(mktemp -d)
-unzip -q "$HOME/Downloads/openstack-portal-mcp-0.5.0.zip" -d "$work" && "$work/openstack-portal-mcp/install-macos.sh"
+unzip -q "$HOME/Downloads/openstack-portal-mcp-0.5.1.zip" -d "$work" && "$work/openstack-portal-mcp/install-macos.sh"
 ```
 
 The installer uses Homebrew OpenSSH 10.6+ and Python 3.11+ and installs into `~/.local/share/portal-mcp/venv`. It creates two separate hybrid key pairs when absent: `~/.ssh/portal_mcp` for portal registration and `~/.ssh/portal_vm_mldsa44` for VM login. New private keys have an empty passphrase (`-N ''`) and mode `0600`. Existing complete pairs are preserved; keys are never overwritten. It loads both into its dedicated agent automatically. Existing encrypted keys already loaded in that agent are reused. The installer and `ensure-agent.sh` never request a passphrase through a terminal or GUI: a locked or unavailable on-disk key fails with a diagnostic. They never replace an existing registered identity to bypass that failure.
@@ -259,7 +259,7 @@ chmod 700 ~/.local/share/portal-mcp/downloads
 
 ### Desktop SSH sessions
 
-The desktop installer configures `~/.ssh/portal_vm_mldsa44.pub` for guest login. The CLI also accepts a local `--ssh-identity` path. The portal registration needs `ssh:connect`, project ownership, a running VM and an operator-verified host pin. An owner-enabled guest can accept a temporary public key for one connection within 60 seconds. That deadline applies to establishing the SSH connection. Once authenticated, its local lifetime is at most ten minutes.
+The desktop installer configures `~/.ssh/portal_vm_mldsa44.pub` for guest login. The CLI also accepts a local `--ssh-identity` path. The portal registration needs `ssh:connect`, project ownership, a running VM and an operator-verified host pin. An owner-enabled guest can accept a temporary public key for one connection within 60 seconds. That deadline applies to establishing the SSH connection. An authenticated session closes after 15 minutes of idle time or two hours total, as in Browser SSH. Command dispatch and bytes received from guest stdout or stderr reset the idle timer. Session lookups, approval dialogs, command completion without further output, and 30-second WebSocket heartbeats do not reset it. The returned `expires_in` is the remaining hard lifetime.
 
 The first approval shows the portal, VM, reusable read commands and optional exact commands for this session. The read commands are `hostname`, `pwd`, `whoami`, `id`, `uptime`, `uname -sr`, `df -h` and `free -h`. Custom commands run once each in their approved order. With `temporary_key: true` a second dialog approves registering the local public key. If more work is needed, one supplemental approval can cover the current command and a new list in `additional_commands`. The session permits at most three dialogs in total. Cancel or timeout on that supplemental approval uses the opportunity. The user can still run authorized commands and close the connection. Command output is visible to the MCP client and the model.
 

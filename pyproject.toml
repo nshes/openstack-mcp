@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openstack-portal-mcp"
-version = "0.5.0"
+version = "0.5.1"
 description = "Local stdio MCP tools for a user's OpenStack Portal account"
 readme = "README.md"
 requires-python = ">=3.11"

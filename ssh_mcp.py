@@ -44,6 +44,7 @@ def register_ssh_tools(server: FastMCP, sessions_provider: Callable[[], Sessions
                                commands: list[str] | None = None) -> dict[str, Any]:
         """Open or reuse a desktop SSH connection with a pinned host key and local identity.
 
+        The session lasts up to two hours and closes after 15 minutes without command input or output.
         One native approval covers the displayed exact reusable read commands and an optional ordered custom plan
         (at most 6 commands, 768 total characters; each command is one printable ASCII line, at most 512 characters).
         Each custom command can run once. Existing sessions keep their approvals unchanged when reopened.
