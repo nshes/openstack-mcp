@@ -31,6 +31,8 @@ if ($LASTEXITCODE -ne 0 -or -not $LinuxHome.StartsWith('/') -or $LinuxHome.Conta
     throw "Could not determine the Linux home directory in $Distro."
 }
 $Launcher = "$LinuxHome/.local/share/portal-mcp/launch.sh"
-& codex mcp add openstack-portal -- wsl.exe --distribution $Distro --exec $Launcher
+# Keep -- literal when Codex resolves to a PowerShell shim.
+$CodexArguments = @('mcp', 'add', 'openstack-portal', '--', 'wsl.exe', '--distribution', $Distro, '--exec', $Launcher)
+& codex @CodexArguments
 if ($LASTEXITCODE -ne 0) { throw 'Native Windows Codex MCP registration failed.' }
 Write-Host "Registered openstack-portal in native Windows Codex using WSL distro $Distro."

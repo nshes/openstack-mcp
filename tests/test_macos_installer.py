@@ -453,7 +453,8 @@ done
 class WindowsEntryTests(unittest.TestCase):
     def test_native_codex_registration_uses_selected_distro_and_absolute_launcher(self):
         script = (ROOT / 'install-windows.ps1').read_text()
-        self.assertIn('& codex mcp add openstack-portal -- wsl.exe --distribution $Distro --exec $Launcher', script)
+        self.assertIn("$CodexArguments = @('mcp', 'add', 'openstack-portal', '--', 'wsl.exe', '--distribution', $Distro, '--exec', $Launcher)", script)
+        self.assertIn('& codex @CodexArguments', script)
         self.assertIn('$Launcher = "$LinuxHome/.local/share/portal-mcp/launch.sh"', script)
         self.assertIn('--distribution $Distro --exec printenv HOME', script)
         self.assertIn('--distribution $Distro --exec wslpath -a -u $Source', script)

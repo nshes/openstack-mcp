@@ -19,9 +19,15 @@ jobs:
         env:
           PORTAL_TEST_BUILD_SSHD: '1'
         run: bash .github/build-test-openssh.sh
-      - run: python -m pip wheel --no-deps . --wheel-dir dist
-      - run: python -m pip install dist/*.whl
-      - run: python .github/smoke-distribution.py
+      - name: Build and smoke-test a private wheel installation
+        run: |
+          umask 077
+          python -m venv "$RUNNER_TEMP/portal-mcp-venv"
+          export PATH="$RUNNER_TEMP/portal-mcp-venv/bin:$PATH"
+          printf '%s\n' "$RUNNER_TEMP/portal-mcp-venv/bin" >> "$GITHUB_PATH"
+          python -m pip wheel --no-deps . --wheel-dir dist
+          python -m pip install dist/*.whl
+          python .github/smoke-distribution.py
       - name: Run every fixture, including hybrid SSH integration
         run: |
           umask 002
