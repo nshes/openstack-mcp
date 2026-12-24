@@ -1,10 +1,14 @@
 # OpenStack MCP
 
-Ask an MCP client to inspect a project, diagnose a VM or plan a deployment. This server uses [openstacksdk](https://docs.openstack.org/openstacksdk/latest/) to authenticate with Keystone and call OpenStack services directly. It runs locally over stdio. You need network access to the endpoints in your cloud's service catalog. No portal, database, SSH broker or cloud installer is required.
+OpenStack MCP connects directly to your existing OpenStack cloud. It uses [openstacksdk](https://docs.openstack.org/openstacksdk/latest/) to authenticate with Keystone and call standard service APIs. Whether you use Kolla-Ansible, OpenStack-Ansible or another deployment method, you can leave your playbooks and deployment automation unchanged. No portal, database or SSH broker is required.
 
-**Read-only by default.** The server registers tools for the services available in your cloud. With Nova, Glance, Neutron, Cinder and Swift you get 27 read tools. You can enable 29 changes and 16 deletion or removal tools separately.
+Ask your MCP client to inspect a project, diagnose a VM or plan a deployment. You do not need every OpenStack service. The available tools depend on the services discovered in your cloud's catalog at startup.
+
+With Nova, Glance, Neutron, Cinder and Swift available, the server provides 27 read-only tools, 29 write tools and 16 deletion or removal tools. **Only read-only tools are registered by default.** Write and deletion tools require explicit opt-in.
 
 ## Quick start
+
+Install the MCP server on the machine where your MCP client runs. That machine must be able to reach Keystone and the OpenStack service endpoints you use. The client starts the server locally over stdio. You do not need to install it on a controller node, provision a dedicated VM or run an always-on network server.
 
 Use Python 3.11+ and a dedicated project with the minimum roles you need. Install this repository in a private environment. The commands below use a POSIX shell.
 
@@ -17,13 +21,18 @@ python3 -m venv .venv
 .venv/bin/openstack-mcp --help
 ```
 
-If you already have a named [clouds.yaml profile](https://docs.openstack.org/openstacksdk/latest/user/config/configuration.html), replace `demo` below with its name. Otherwise, create a [Keystone application credential](https://docs.openstack.org/keystone/latest/user/application_credentials.html) scoped to one project. Save a configuration like this in your private SDK configuration directory, normally `~/.config/openstack/clouds.yaml` on Linux. Restrict it to your account (mode `0600`).
+### Private cloud configuration
+
+If you already have a project-scoped [clouds.yaml profile](https://docs.openstack.org/openstacksdk/latest/user/config/configuration.html), replace `demo` in the client examples with its name. You can also set `OS_CLOUD` and omit `--cloud`.
+
+For a new profile, create a [Keystone application credential](https://docs.openstack.org/keystone/latest/user/application_credentials.html) scoped to one project. Save the profile in your private SDK configuration file, normally `~/.config/openstack/clouds.yaml` on Linux. Restrict it to your account (mode `0600`).
 
 ```yaml
 clouds:
   demo:
     region_name: RegionOne
-    interface: public
+    interface: internal
+    cacert: /path/to/private-ca.pem
     auth_type: v3applicationcredential
     auth:
       auth_url: https://identity.example.org/v3
@@ -31,7 +40,13 @@ clouds:
       application_credential_secret: REPLACE_WITH_SECRET
 ```
 
-Use the CA bundle for your cloud if it uses a private CA. The launcher excludes implicit config files from the working directory. You can point `OS_CLIENT_CONFIG_FILE` at an explicit trusted absolute path. Alternatively, load a trusted project OpenRC into the environment of the MCP server and omit `--cloud`. A client may filter inherited environment variables.
+Set `auth_url` to your Keystone v3 URL. Choose `region_name` and `interface` (`public` or `internal`) to select reachable service endpoints from the catalog. You may need a VPN or a private network to reach Keystone or the selected endpoints, even with `interface: public`.
+
+If your cloud uses a private CA, set `cacert` to the absolute path of its CA bundle. Omit `cacert` if the SDK already trusts the certificates. Keep TLS verification enabled.
+
+The launcher excludes implicit config files from the working directory. You can point `OS_CLIENT_CONFIG_FILE` at an explicit trusted absolute path.
+
+To use a trusted project OpenRC instead, load its variables, including `OS_AUTH_URL`, into the server's environment. Omit `--cloud` and leave `OS_CLOUD` unset. Some MCP clients filter inherited environment variables.
 
 ### Codex
 
@@ -70,13 +85,13 @@ A successful plan checks known requirements and quotas. Placement capacity, netw
 
 ## Permissions and coverage
 
-| Server arguments | Available operations |
-| --- | --- |
-| `--cloud demo` | Read inventory, check quotas, plan, diagnose and wait for instance state. |
-| `--cloud demo --allow-write` | Also create or change resources. Includes disruptive actions such as stop, resize and volume detach. |
-| `--cloud demo --allow-write --allow-delete` | Also allow confirmed deletes, floating IP release and router interface removal. |
+| Server arguments | Tools with all five services | Available operations |
+| --- | ---: | --- |
+| `--cloud demo` | 27 | Read inventory, check quotas, plan, diagnose and wait for instance state. |
+| `--cloud demo --allow-write` | 56 | Also create or change resources. Includes disruptive actions such as stop, resize and volume detach. |
+| `--cloud demo --allow-write --allow-delete` | 72 | Also allow confirmed deletes, floating IP release and router interface removal. |
 
-These switches control tool registration. Keystone credentials and service policies limit actual access. The confirmation field checks a resource identifier or name. An agent can supply it, so use your client's approval controls for changes and a restricted role for unattended use.
+These switches control tool registration. `--allow-delete` requires `--allow-write`. Keystone credentials and service policies limit actual access. The confirmation field checks a resource identifier or name. An agent can supply it, so use your client's approval controls for changes and a restricted role for unattended use.
 
 | Service | Coverage |
 | --- | --- |
@@ -87,7 +102,9 @@ These switches control tool registration. Keystone credentials and service polic
 | Cinder | Volume lifecycle, attachments, snapshots and backups when a backup backend is available |
 | Swift | Container management, object metadata, create-only uploads up to 1 MiB decoded and confirmed object deletion |
 
-Use `tools/list` for exact schemas and each tool's `_meta.services` and `_meta.access`. A catalog entry does not guarantee a specific feature or permission. List tools default to 50 rows with a maximum of 200 and mark truncated results. Visible images, shared networks and external networks may be owned by other projects. Nova keypairs belong to the authenticated user.
+Use `tools/list` for exact schemas and each tool's `_meta.services` and `_meta.access`. The server registers a tool only when it discovers all the services that tool needs. For example, `instance_create_plan` requires Nova, Glance and Neutron. A catalog entry does not guarantee a specific feature or permission.
+
+List tools default to 50 rows with a maximum of 200 and mark truncated results. Visible images, shared networks and external networks may be owned by other projects. Nova keypairs belong to the authenticated user.
 
 For a VM creation, reuse the reviewed plan's IDs in `instance_create` with a name. The tool checks the plan again and returns an instance ID. Follow it with `operation_wait` for a Nova status such as `ACTIVE`. On timeout check the resource before retrying. A successful request can still be running in the cloud.
 
@@ -99,6 +116,12 @@ Applications can import `build_server` and `discover` from `openstack_mcp.server
 
 Version 1.0 replaces the old portal adapter. The executable, authentication and tool names have changed. Remove the old client entry and register the new executable with a project-scoped cloud. Portal tokens, Apps, notification and audit workflows, browser sessions and SSH approvals are outside this package. Historical sources remain in [v0.5.2](https://github.com/nshes/openstack-mcp/tree/v0.5.2).
 
+## Tested environments
+
+The [v1.0.0 CI run](https://github.com/nshes/openstack-mcp/actions/runs/51500206641) passed on Ubuntu with Python 3.11.18 and 3.14.11, both using openstacksdk 4.27.0. The [package requirements](pyproject.toml) are Python 3.11+ and `openstacksdk>=4.27,<5`.
+
+The tests use mock SDK resources and [local HTTP fixtures for Keystone and Nova](tests/test_stdio.py). They require no cloud credentials. This run did not exercise a live cloud or verify compatibility with any specific OpenStack release or deployment method.
+
 ## Tests and license
 
-Run `.venv/bin/python -m unittest discover -s tests -v`. Tests use mock SDK resources and disposable loopback Keystone and Nova fixtures. They require no cloud credentials. This independent project is licensed under [Apache 2.0](LICENSE).
+Run `.venv/bin/python -m unittest discover -s tests -v`. This independent project is licensed under [Apache 2.0](LICENSE).
