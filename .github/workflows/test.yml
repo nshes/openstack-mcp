@@ -1,11 +1,9 @@
-name: Test MCP
-
+name: Test OpenStack MCP
 on: [push, pull_request]
 permissions:
   contents: read
-
 jobs:
-  stdio:
+  test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -15,43 +13,13 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python }}
-      - name: Build hybrid-capable OpenSSH clients and fixture server
-        env:
-          PORTAL_TEST_BUILD_SSHD: '1'
-        run: bash .github/build-test-openssh.sh
-      - name: Build and smoke-test a private wheel installation
+      - name: Install the wheel
         run: |
-          umask 077
-          python -m venv "$RUNNER_TEMP/portal-mcp-venv"
-          export PATH="$RUNNER_TEMP/portal-mcp-venv/bin:$PATH"
-          printf '%s\n' "$RUNNER_TEMP/portal-mcp-venv/bin" >> "$GITHUB_PATH"
-          python -m pip wheel --no-deps . --wheel-dir dist
+          python -m pip wheel . --no-deps -w dist
           python -m pip install dist/*.whl
-          python .github/smoke-distribution.py
-      - name: Run every fixture, including hybrid SSH integration
+          python -m pip check
+      - name: Run the installed package outside the source tree
         run: |
-          umask 002
-          chmod g+w portal_ssh_transport.py
-          python -m unittest discover -s tests -v
-
-  native-smoke:
-    strategy:
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: '3.14'
-      - run: python -m pip install .
-      - run: python .github/smoke-distribution.py
-      - name: Compile the native macOS approval dialog without showing it
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          for script in install-desktop.sh install-macos.sh desktop-launcher.sh; do bash -n "$script"; done
-          python -c 'from portal_mcp_sessions import DIALOG; import os, subprocess; subprocess.run(["/usr/bin/osacompile", "-o", os.path.join(os.environ["RUNNER_TEMP"], "approval.scpt")], input=DIALOG.encode(), check=True)'
-      - name: Exercise Windows PowerShell argument forwarding with fixture commands
-        if: runner.os == 'Windows'
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github/smoke-windows.ps1
+          cd "$RUNNER_TEMP"
+          openstack-mcp --help
+          python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v

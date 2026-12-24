@@ -13,3 +13,7 @@ dist/
 *.key
 *token*
 !tests/test_*token*.py
+.ruff_cache/
+clouds.y*ml
+secure.y*ml
+*openrc*
