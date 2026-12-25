@@ -39,17 +39,6 @@ def _upload_bytes(value):
     return data
 
 
-def _volume(item):
-    result = fields(
-        item, "id", "name", "status", "size", "volume_type", "is_bootable", "created_at"
-    )
-    result["attachments"] = [
-        {"server_id": entry.get("server_id"), "device": entry.get("device")}
-        for entry in item.attachments or []
-    ]
-    return result
-
-
 def _copy(item):
     return fields(item, "id", "name", "volume_id", "status", "size", "created_at")
 
@@ -64,6 +53,18 @@ def scoped_items(fetch, project, **query):
 
 
 def register(tools):
+    def volume_view(item):
+        result = fields(
+            item, "id", "name", "status", "size", "volume_type", "is_bootable", "created_at"
+        )
+        if tools.hide_placement:
+            result["volume_type"] = None
+        result["attachments"] = [
+            {"server_id": entry.get("server_id"), "device": entry.get("device")}
+            for entry in item.attachments or []
+        ]
+        return result
+
     def find(fetch, resource_id):
         resource_id = uid(resource_id)
         for item in scoped_items(fetch, tools.project_id):
@@ -83,13 +84,13 @@ def register(tools):
     def volume_list(limit: int = 50) -> dict:
         """List project volumes, sizes in GiB and server attachments."""
         return rows(
-            scoped_items(tools.conn.block_storage.volumes, tools.project_id), limit, _volume
+            scoped_items(tools.conn.block_storage.volumes, tools.project_id), limit, volume_view
         )
 
     @tools.read("block-storage")
     def volume_detail(volume_id: str) -> dict:
         """Get a project volume and its server attachments."""
-        return _volume(volume(volume_id))
+        return volume_view(volume(volume_id))
 
     @tools.write("block-storage")
     def volume_create(
@@ -110,7 +111,7 @@ def register(tools):
             if snapshot.status != "available" or size_gib < snapshot.size:
                 raise UserError("Use an available snapshot no larger than the new volume.")
             attrs["snapshot_id"] = snapshot.id
-        return _volume(block.create_volume(name=valid_name(name), size=size_gib, **attrs))
+        return volume_view(block.create_volume(name=valid_name(name), size=size_gib, **attrs))
 
     @tools.write("block-storage")
     def volume_extend(volume_id: str, size_gib: int) -> dict:
@@ -225,7 +226,7 @@ def register(tools):
         )
         return {
             "floating_ips": rows(ips, limit, floating_ip_view),
-            "volumes": rows(volumes, limit, _volume),
+            "volumes": rows(volumes, limit, volume_view),
         }
 
     @tools.read("object-store")

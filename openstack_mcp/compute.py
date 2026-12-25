@@ -10,6 +10,7 @@ from openstack.exceptions import NotFoundException
 
 from .common import UserError, confirm, fields, owned, rows, uid
 from .common import name as valid_name
+from .network import visible_ports
 from .overview import compute_usage
 from .storage import scoped_items
 
@@ -45,14 +46,17 @@ def _key(key):
     return fields(key, "name", "type", "fingerprint")
 
 
-def _instance(server):
-    return fields(server, "id", "name", "status", "availability_zone", "created_at")
+def _instance(server, hide_placement):
+    result = fields(server, "id", "name", "status", "availability_zone", "created_at")
+    if hide_placement:
+        result["availability_zone"] = None
+    return result
 
 
-def _detail(server):
+def _detail(server, hide_placement):
     flavor = server.flavor or {}
     return {
-        **_instance(server),
+        **_instance(server, hide_placement),
         **fields(server, "updated_at", "task_state", "power_state", "is_locked", "key_name"),
         "image_id": (server.image or {}).get("id"),
         # Newer Nova responses replace the flavor ID with original_name.
@@ -76,12 +80,14 @@ def register(tools):
     def instance_list(limit: int = 50) -> dict:
         """List instances in the authenticated project."""
         servers = tools.conn.compute.servers(details=True, all_projects=False)
-        return rows(servers, limit, lambda s: _instance(owned(s, tools.project_id)))
+        return rows(
+            servers, limit, lambda s: _instance(owned(s, tools.project_id), tools.hide_placement)
+        )
 
     @tools.read("compute")
     def instance_detail(instance_id: str) -> dict:
         """Show a project instance by UUID, including addresses, groups and volume IDs."""
-        return _detail(server_for(instance_id))
+        return _detail(server_for(instance_id), tools.hide_placement)
 
     @tools.read("compute")
     def flavor_list(limit: int = 50) -> dict:
@@ -240,7 +246,8 @@ def register(tools):
     def instance_rename(instance_id: str, name: str) -> dict:
         """Change a project instance's display name."""
         return _instance(
-            tools.conn.compute.update_server(server_for(instance_id), name=valid_name(name))
+            tools.conn.compute.update_server(server_for(instance_id), name=valid_name(name)),
+            tools.hide_placement,
         )
 
     @tools.write("compute")
@@ -280,11 +287,11 @@ def register(tools):
     def instance_diagnose(instance_id: str) -> dict:
         """Check Nova state, Neutron ports and security groups, and attached Cinder volumes."""
         server = server_for(instance_id)
-        detail = _detail(server)
+        detail = _detail(server, tools.hide_placement)
         project = tools.project_id
         ports = tools.conn.network.ports(project_id=project, device_id=server.id)
         port_info = rows(
-            ports,
+            visible_ports(ports, tools.hide_placement),
             50,
             lambda p: fields(
                 owned(p, project),
@@ -313,12 +320,15 @@ def register(tools):
             issues.append("volume_not_visible")
         if any(v["status"] != "in-use" for v in volume_info["items"]):
             issues.append("volume_not_in_use")
+        code = server.fault.get("code") if isinstance(server.fault, dict) else None
+        if tools.hide_placement and not (type(code) is int and 100 <= code <= 599):
+            code = None
         return {
             "instance": detail,
             "ports": port_info,
             "volumes": volume_info,
             "issues": issues,
-            "fault_code": (server.fault or {}).get("code"),
+            "fault_code": code,
         }
 
     @tools.read("compute")

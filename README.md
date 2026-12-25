@@ -112,6 +112,21 @@ For a VM creation, reuse the reviewed plan's IDs in `instance_create` with a nam
 
 Applications can import `build_server` and `discover` from `openstack_mcp.server`. Pass a trusted callback that returns an authenticated SDK connection and a fixed set of services. Optionally restrict registration with `allowed_tools`. An embedding service owns request authentication, project binding, connection cleanup and transport security. Never expose a shared privileged connection to multiple tenants.
 
+### Hiding placement details
+
+For a hosted project view, pass `hide_placement=True` to `build_server`.
+This setting keeps `availability_zone` and `volume_type` in responses as
+`null` and limits Nova fault codes to integers from 100 through 599.
+Port inventories and diagnostics show VM ports, project router interfaces
+and unbound reservations. They omit service ports and associated floating
+IPs before pagination. Compute and router owners use generic labels.
+Floating IP inventory may require an additional project port listing.
+
+The default is `False`. The setting leaves tool registration unchanged.
+Use `allowed_tools` to limit the catalog and a project-scoped reader for
+read-only deployments. Tenant labels, IP addresses and resource IDs remain
+visible. Avoid encoding infrastructure details in user-visible names.
+
 ## Upgrading from 0.5.x
 
 Version 1.0 replaces the old portal adapter. The executable, authentication and tool names have changed. Remove the old client entry and register the new executable with a project-scoped cloud. Portal tokens, Apps, notification and audit workflows, browser sessions and SSH approvals are outside this package. Historical sources remain in [v0.5.2](https://github.com/nshes/openstack-mcp/tree/v0.5.2).

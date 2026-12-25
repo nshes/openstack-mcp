@@ -24,13 +24,16 @@ def discover(conn) -> set[str]:
 
 
 class Tools:
-    def __init__(self, server, provider, services, allow_write, allow_delete, allowed_tools):
+    def __init__(
+        self, server, provider, services, allow_write, allow_delete, allowed_tools, hide_placement
+    ):
         self.server = server
         self.provider = provider
         self.services = frozenset(services)
         self.allow_write = allow_write
         self.allow_delete = allow_delete
         self.allowed_tools = allowed_tools
+        self.hide_placement = hide_placement
         self._binding = ContextVar("openstack_binding")
 
     @property
@@ -119,7 +122,14 @@ class Tools:
 
 
 def build_server(
-    provider, services, *, allow_write=False, allow_delete=False, allowed_tools=None, **options
+    provider,
+    services,
+    *,
+    allow_write=False,
+    allow_delete=False,
+    allowed_tools=None,
+    hide_placement=False,
+    **options,
 ):
     """Bind one authenticated SDK connection per call, with fixed capabilities."""
     if allow_delete and not allow_write:
@@ -132,7 +142,9 @@ def build_server(
         ),
         **options,
     )
-    tools = Tools(server, provider, services, allow_write, allow_delete, allowed_tools)
+    tools = Tools(
+        server, provider, services, allow_write, allow_delete, allowed_tools, hide_placement
+    )
     for module in (overview, compute, network, storage):
         module.register(tools)
     return server

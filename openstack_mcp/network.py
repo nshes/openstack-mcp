@@ -15,7 +15,29 @@ def _subnet(item):
     return fields(item, "id", "name", "network_id", "cidr", "gateway_ip", "is_dhcp_enabled")
 
 
-def _port(item):
+def _tenant_owner(port):
+    owner = port.device_owner or ""
+    if owner == "compute" or owner.startswith("compute:"):
+        return "compute"
+    if owner in (
+        "network:router_interface",
+        "network:router_interface_distributed",
+        "network:ha_router_replicated_interface",
+    ):
+        return "network:router_interface"
+    if not owner and not port.device_id:
+        return ""
+    return None
+
+
+def visible_ports(ports, hide_placement):
+    # Filter before pagination and before diagnostics interpolate port IDs into findings.
+    if not hide_placement:
+        return ports
+    return (port for port in ports if _tenant_owner(port) is not None)
+
+
+def _port(item, hide_placement):
     result = fields(
         item,
         "id",
@@ -28,6 +50,8 @@ def _port(item):
         "mac_address",
         "security_group_ids",
     )
+    if hide_placement:
+        result["device_owner"] = _tenant_owner(item)
     result["fixed_ips"] = [
         {"ip_address": ip.get("ip_address"), "subnet_id": ip.get("subnet_id")}
         for ip in item.fixed_ips or []
@@ -82,9 +106,16 @@ def _cidr(value):
 
 
 def register(tools):
+    def port_view(item):
+        return _port(item, tools.hide_placement)
+
     def project_items(fetch, **query):
         project = tools.project_id
         return (item for item in fetch(project_id=project, **query) if item.project_id == project)
+
+    def project_ports(**query):
+        ports = project_items(tools.conn.network.ports, **query)
+        return visible_ports(ports, tools.hide_placement)
 
     def get(fetch, resource_id):
         return owned(fetch(uid(resource_id)), tools.project_id)
@@ -166,14 +197,14 @@ def register(tools):
     def port_list(instance_id: str | None = None, limit: int = 50) -> dict:
         """List project ports, optionally for one server."""
         query = {} if instance_id is None else {"device_id": uid(instance_id)}
-        return rows(project_items(tools.conn.network.ports, **query), limit, _port)
+        return rows(project_ports(**query), limit, port_view)
 
     @tools.write("network")
     def port_create(network_id: str, name: str) -> dict:
         """Reserve an unbound port on a project network with default security groups."""
         net = tools.conn.network
         network = get(net.get_network, network_id)
-        return _port(net.create_port(network_id=network.id, name=valid_name(name)))
+        return port_view(net.create_port(network_id=network.id, name=valid_name(name)))
 
     @tools.delete("network")
     def port_delete(port_id: str, confirm_id: str) -> dict:
@@ -225,7 +256,18 @@ def register(tools):
     @tools.read("network")
     def floating_ip_list(limit: int = 50) -> dict:
         """List project floating IPs and their port associations."""
-        return rows(project_items(tools.conn.network.ips), limit, floating_ip_view)
+
+        def visible():
+            port_ids = None
+            for ip in project_items(tools.conn.network.ips):
+                if tools.hide_placement and ip.port_id:
+                    if port_ids is None:
+                        port_ids = {p.id for p in project_ports()}
+                    if ip.port_id not in port_ids:
+                        continue
+                yield ip
+
+        return rows(visible(), limit, floating_ip_view)
 
     @tools.write("network")
     def floating_ip_allocate(external_network_id: str) -> dict:
@@ -244,6 +286,8 @@ def register(tools):
         if ip.port_id:
             raise UserError("Disassociate this floating IP before reassigning it.")
         port = get(net.get_port, port_id)
+        if tools.hide_placement and _tenant_owner(port) is None:
+            raise UserError("Resource not found in the authenticated project.")
         return floating_ip_view(net.update_ip(ip.id, port_id=port.id))
 
     @tools.write("network")
@@ -343,7 +387,7 @@ def register(tools):
         """Inspect server ports, associated floating IPs and security rules. No active probes. Limit applies per section."""
         server = get(tools.conn.compute.get_server, instance_id)
         net = tools.conn.network
-        ports = rows(project_items(net.ports, device_id=server.id), limit, _port)
+        ports = rows(project_ports(device_id=server.id), limit, port_view)
         findings = []
         if server.status != "ACTIVE":
             findings.append("The server is not ACTIVE.")
